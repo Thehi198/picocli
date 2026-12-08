@@ -575,38 +575,72 @@ def cmd_new(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="pico", description=__doc__)
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    ap = argparse.ArgumentParser(
+        prog="picocli",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""\
+examples:
+  picocli new blink              create a project with a pinned SDK
+  picocli flash                  build, then flash over SWD if a probe is attached, else USB
+  picocli flash --usb            force USB (picotool)
+  picocli flash && picocli monitor --wait
+  picocli doctor                 check the toolchain
 
-    sub.add_parser("doctor", help="check the toolchain").set_defaults(fn=cmd_doctor)
+run 'picocli <command> -h' for command options""",
+    )
+    sub = ap.add_subparsers(dest="cmd", metavar="command")
+
+    sub.add_parser(
+        "doctor", help="check the toolchain and show attached devices"
+    ).set_defaults(fn=cmd_doctor)
 
     n = sub.add_parser("new", help="create a project with a pinned SDK")
-    n.add_argument("name")
-    n.add_argument("--sdk-tag")
+    n.add_argument("name", help="project and CMake target name")
+    n.add_argument(
+        "--sdk-tag", help=f"pico-sdk tag to pin (default {DEFAULTS['SDK_TAG']})"
+    )
     n.set_defaults(fn=cmd_new)
 
     sub.add_parser("build", help="configure if needed, then build").set_defaults(
         fn=cmd_build
     )
 
-    f = sub.add_parser("flash", help="build and flash")
+    f = sub.add_parser("flash", help="build and flash (method from FLASH in pico.env)")
     g = f.add_mutually_exclusive_group()
-    g.add_argument("--usb", dest="mode", action="store_const", const="usb")
-    g.add_argument("--swd", dest="mode", action="store_const", const="swd")
-    f.add_argument("--ser", help="serial number of the board or probe")
+    g.add_argument(
+        "--usb",
+        dest="mode",
+        action="store_const",
+        const="usb",
+        help="flash over USB with picotool",
+    )
+    g.add_argument(
+        "--swd",
+        dest="mode",
+        action="store_const",
+        const="swd",
+        help="flash over SWD with openocd and a Debug Probe",
+    )
+    f.add_argument(
+        "--ser", help="serial number of the board or probe, if several are attached"
+    )
     f.set_defaults(fn=cmd_flash)
 
     d = sub.add_parser("debug", help="build, start openocd, attach gdb")
-    d.add_argument("--ser")
+    d.add_argument("--ser", help="serial number of the probe, if several are attached")
     d.set_defaults(fn=cmd_debug)
 
     m = sub.add_parser("monitor", help="serial console")
     m.add_argument("--uart", action="store_true", help="use the probe's UART bridge")
     m.add_argument("--wait", action="store_true", help="wait for the port to appear")
-    m.add_argument("--baud", default="115200")
+    m.add_argument("--baud", default="115200", help="baud rate (default 115200)")
     m.set_defaults(fn=cmd_monitor)
 
     args = ap.parse_args(argv)
+    if args.cmd is None:
+        ap.print_help()
+        return 0
     try:
         return args.fn(args) or 0
     except PicoError as e:

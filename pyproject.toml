@@ -1,0 +1,19 @@
+[project]
+name = "picocli"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "aaditya", email = "aaditya_rao@outlook.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "pyserial>=3.5",
+]
+
+[project.scripts]
+picocli = "picocli.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"

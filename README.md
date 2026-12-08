@@ -4,7 +4,7 @@ picocli is a simple tool to manage creating, building, flashing, monitoring and 
 
 ## Install
 
-1. Install (uv)[https://docs.astral.sh/uv/getting-started/installation/]
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/)
 ```shell
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
@@ -12,7 +12,6 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 ```shell
   uv tool install git+https://github.com/thehi198/pico-cli
- 
 ```
 3. Run `picocli doctor` to see what is missing on your device.
 

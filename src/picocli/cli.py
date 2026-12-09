@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pico: build, flash, debug and monitor RP2350 pico-sdk projects."""
+"""picocli: build, flash, debug and monitor RP2350 pico-sdk projects."""
 
 from __future__ import annotations
 
@@ -322,9 +322,18 @@ def cmd_monitor(args) -> int:
         raise PicoError(f"no {what} port found (use --wait to wait for it)")
     if len(ports) > 1:
         raise PicoError(f"several {what} ports: " + ", ".join(p.device for p in ports))
-    print(f"{what} on {ports[0].device}; Ctrl-] to quit", file=sys.stderr)
+        print(f"{what} on {ports[0].device}; Ctrl-X to quit", file=sys.stderr)
+
     return run_foreground(
-        [sys.executable, "-m", "serial.tools.miniterm", ports[0].device, args.baud]
+        [
+            sys.executable,
+            "-m",
+            "serial.tools.miniterm",
+            "--exit-char",
+            "24",
+            ports[0].device,
+            args.baud,
+        ]
     )
 
 
@@ -351,9 +360,15 @@ def gcc_ok(cfg) -> bool:
         return False
 
 
+def _ver(s: str) -> tuple[int, ...] | None:
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", s)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
 def picotool_ok(cfg) -> bool:
-    v = output(["picotool", "version"])
-    return v is not None and f"v{cfg['PICOTOOL_TAG']}" in v
+    have = _ver(output(["picotool", "version"]) or "")
+    want = _ver(cfg["PICOTOOL_TAG"])
+    return have is not None and want is not None and have >= want
 
 
 def udev_ok(cfg) -> bool:
@@ -419,7 +434,7 @@ def cmd_doctor(args) -> int:
             pkg_hint("ninja-build", "ninja-build", "ninja", "ninja", "install Ninja"),
         ),
         (
-            f"picotool v{cfg['PICOTOOL_TAG']}",
+            f"picotool >= {cfg['PICOTOOL_TAG']}",
             picotool_ok,
             f"build github.com/raspberrypi/picotool at {cfg['PICOTOOL_TAG']}, install it, "
             "and set picotool_DIR if not installed to a default prefix",
@@ -544,30 +559,49 @@ continue
 }
 
 
+def step(i: int, n: int, msg: str) -> None:
+    print(f"[{i}/{n}] {msg}", file=sys.stderr, flush=True)
+
+
 def cmd_new(args) -> int:
     name = args.name
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-        raise PicoError("name must be a valid CMake/C identifier")
+        raise PicoError("name must be a valid CMake/C identifier (letters, digits, _)")
     dest = Path(name)
     if dest.exists():
         raise PicoError(f"{dest} already exists")
     tag = args.sdk_tag or DEFAULTS["SDK_TAG"]
+    n = 6
 
+    step(1, n, f"creating {dest}/")
     (dest / "src").mkdir(parents=True)
     run(["git", "init", "-q"], cwd=dest)
-    run(["git", "submodule", "--quiet", "add", SDK_URL, "lib/pico-sdk"], cwd=dest)
+
+    step(2, n, "cloning pico-sdk")
+    run(["git", "submodule", "add", "--progress", SDK_URL, "lib/pico-sdk"], cwd=dest)
+
+    step(3, n, f"checking out pico-sdk {tag}")
     run(["git", "-C", "lib/pico-sdk", "checkout", "-q", tag], cwd=dest)
+
+    step(
+        4,
+        n,
+        "fetching SDK submodules (tinyusb, lwip, btstack, cyw43-driver, mbedtls); this is the slow part",
+    )
     run(
-        ["git", "-C", "lib/pico-sdk", "submodule", "--quiet", "update", "--init"],
+        ["git", "-C", "lib/pico-sdk", "submodule", "update", "--init", "--progress"],
         cwd=dest,
     )
+
+    step(5, n, "writing template files")
     shutil.copy(dest / "lib/pico-sdk/external/pico_sdk_import.cmake", dest)
     for rel, body in TEMPLATES.items():
         (dest / rel).write_text(body.replace("@NAME@", name).replace("@SDK_TAG@", tag))
 
+    step(6, n, "checking toolchain")
     os.chdir(dest)
-    print(f"created {dest}; checking toolchain:")
     cmd_doctor(args)
+    print(f"\ndone: cd {dest} && picocli build", file=sys.stderr)
     return 0
 
 

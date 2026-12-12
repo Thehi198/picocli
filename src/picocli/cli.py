@@ -509,19 +509,33 @@ SWD_SPEED=5000    # kHz
     "name": "pico2-debug",
     "generator": "Ninja",
     "binaryDir": "${sourceDir}/build/${presetName}",
-    "cacheVariables": {
-      "PICO_SDK_PATH": "${sourceDir}/lib/pico-sdk",
-      "PICO_BOARD": "pico2",
-      "PICO_PLATFORM": "rp2350-arm-s",
-      "CMAKE_BUILD_TYPE": "Debug",
-      "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
-    }
+    "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
   }],
   "buildPresets": [{ "name": "pico2-debug", "configurePreset": "pico2-debug" }]
 }
 """,
     "CMakeLists.txt": """\
 cmake_minimum_required(VERSION 3.13)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
+if(WIN32)
+    set(USERHOME $ENV{USERPROFILE})
+else()
+    set(USERHOME $ENV{HOME})
+endif()
+set(sdkVersion @SDK_TAG@)
+set(toolchainVersion 15_2_Rel1)
+set(picotoolVersion @SDK_TAG@)
+set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
+if (EXISTS ${picoVscode})
+    include(${picoVscode})
+endif()
+# ====================================================================================
+# build against the pinned submodule, not the extension's copy of the SDK
+set(PICO_SDK_PATH ${CMAKE_CURRENT_LIST_DIR}/lib/pico-sdk)
+set(PICO_BOARD pico2 CACHE STRING "Board type")
+
 include(pico_sdk_import.cmake)
 project(@NAME@ C CXX ASM)
 set(CMAKE_C_STANDARD 11)
@@ -554,6 +568,60 @@ monitor reset init
 load
 break main
 continue
+""",
+    ".clangd": "CompileFlags:\n  CompilationDatabase: build/pico2-debug\n",
+    # Raspberry Pi Pico VS Code extension: builds into build/, tools come from ~/.pico-sdk
+    ".vscode/extensions.json": '{ "recommendations": ["raspberry-pi.raspberry-pi-pico"] }\n',
+    ".vscode/settings.json": """\
+{
+  "raspberry-pi-pico.cmakePath": "${HOME}/.pico-sdk/cmake/v4.3.4/bin/cmake",
+  "raspberry-pi-pico.ninjaPath": "${HOME}/.pico-sdk/ninja/v1.13.2/ninja",
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json"
+}
+""",
+    ".vscode/tasks.json": """\
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Compile Project",
+      "type": "process",
+      "command": "${userHome}/.pico-sdk/ninja/v1.13.2/ninja",
+      "windows": { "command": "${userHome}/.pico-sdk/ninja/v1.13.2/ninja.exe" },
+      "args": ["-C", "${workspaceFolder}/build"],
+      "group": "build",
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Run Project",
+      "type": "process",
+      "command": "${command:raspberry-pi-pico.getPicotoolPath}",
+      "args": ["load", "${command:raspberry-pi-pico.launchTargetPath}", "-fx"],
+      "problemMatcher": []
+    }
+  ]
+}
+""",
+    ".vscode/launch.json": """\
+{
+  "version": "0.2.0",
+  "configurations": [{
+    "name": "Pico Debug (Cortex-Debug)",
+    "type": "cortex-debug",
+    "request": "launch",
+    "servertype": "openocd",
+    "serverpath": "${command:raspberry-pi-pico.getOpenOCDRoot}/openocd",
+    "windows": { "serverpath": "${command:raspberry-pi-pico.getOpenOCDRoot}/openocd.exe" },
+    "searchDir": ["${command:raspberry-pi-pico.getOpenOCDRoot}/scripts"],
+    "configFiles": ["interface/cmsis-dap.cfg", "target/${command:raspberry-pi-pico.getTarget}.cfg"],
+    "openOCDLaunchCommands": ["adapter speed 5000"],
+    "executable": "${command:raspberry-pi-pico.launchTargetPath}",
+    "gdbPath": "${command:raspberry-pi-pico.getGDBPath}",
+    "device": "${command:raspberry-pi-pico.getChipUppercase}",
+    "svdFile": "${workspaceFolder}/lib/pico-sdk/src/${command:raspberry-pi-pico.getChip}/hardware_regs/${command:raspberry-pi-pico.getChipUppercase}.svd",
+    "runToEntryPoint": "main"
+  }]
+}
 """,
     ".gitignore": "build/\n",
 }
@@ -596,6 +664,7 @@ def cmd_new(args) -> int:
     step(5, n, "writing template files")
     shutil.copy(dest / "lib/pico-sdk/external/pico_sdk_import.cmake", dest)
     for rel, body in TEMPLATES.items():
+        (dest / rel).parent.mkdir(exist_ok=True)
         (dest / rel).write_text(body.replace("@NAME@", name).replace("@SDK_TAG@", tag))
 
     step(6, n, "checking toolchain")

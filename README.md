@@ -25,6 +25,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
   picocli flash                      Build, then flash using FLASH from pico.env (auto: SWD if a probe is attached, else USB).
     --usb                            Force USB flashing with picotool.
     --swd                            Force SWD flashing with OpenOCD and a Debug Probe.
+    --uf2 [PATH]                     Flash a .uf2 over USB without building (no project needed). With a folder
+                                     or no PATH, fuzzy-search for .uf2 files (newest first) and pick one.
     --ser <serial>                   Select a board or probe when several are attached.
   picocli debug                      Build, start OpenOCD, and attach gdb stopped at main.
     --ser <serial>                   Select a probe when several are attached.

@@ -216,7 +216,7 @@ def flash_swd(p: Project, ser: str | None) -> None:
     run(openocd_cmd(p, ser) + ["-c", f"program {{{elf}}} verify reset exit"])
 
 
-def flash_usb(p: Project, ser: str | None) -> None:
+def flash_usb(uf2: Path, ser: str | None) -> None:
     n_boot = bootsel_count()
     n_run = len(serial_ports(PID_STDIO))
     if n_boot + n_run == 0:
@@ -225,7 +225,8 @@ def flash_usb(p: Project, ser: str | None) -> None:
         raise PicoError(
             "more than one board on USB; pass --ser (list them: picotool info -a)"
         )
-    cmd = ["picotool", "load", "-x", str(p.uf2)]
+    print(f"flashing {uf2}", file=sys.stderr)
+    cmd = ["picotool", "load", "-x", str(uf2)]
     if n_boot == 0:
         cmd.append("-f")
     if ser:
@@ -233,7 +234,40 @@ def flash_usb(p: Project, ser: str | None) -> None:
     run(cmd)
 
 
+def find_uf2(root: Path) -> list[Path]:
+    """.uf2 files under root, newest first, skipping lib/ (pico-sdk) and hidden dirs."""
+    found = []
+    for d, dirs, names in root.walk():
+        dirs[:] = [x for x in dirs if x != "lib" and not x.startswith(".")]
+        found += [d / n for n in names if n.endswith(".uf2")]
+    return sorted(found, key=lambda f: f.stat().st_mtime, reverse=True)
+
+
+def resolve_uf2(arg: str) -> Path:
+    """A file is used as is; a folder (default: project root, else cwd) is searched with fzf."""
+    path = Path(arg) if arg else (find_root(Path.cwd()) or Path.cwd())
+    if path.is_file():
+        return path
+    if not path.is_dir():
+        raise PicoError(f"{path} not found")
+    files = find_uf2(path)
+    if not files:
+        raise PicoError(f"no .uf2 files under {path}")
+    from iterfzf import iterfzf
+
+    pick = iterfzf(
+        (str(f.relative_to(path)) for f in files),
+        prompt="uf2> ",
+        __extra__=["--height=40%", "--reverse", "--select-1"],
+    )
+    if pick is None:
+        raise PicoError("no .uf2 selected")
+    return path / pick
+
+
 def cmd_flash(args) -> None:
+    if args.uf2 is not None:
+        return flash_usb(resolve_uf2(args.uf2), args.ser)
     p = load_project()
     mode = args.mode or p.cfg["FLASH"]
     build(p)
@@ -242,7 +276,7 @@ def cmd_flash(args) -> None:
     if mode == "swd":
         flash_swd(p, args.ser)
     elif mode == "usb":
-        flash_usb(p, args.ser)
+        flash_usb(p.uf2, args.ser)
     else:
         raise PicoError(f"FLASH must be usb, swd or auto (got {mode!r})")
 
@@ -688,6 +722,8 @@ examples:
   picocli new blink              create a project with a pinned SDK
   picocli flash                  build, then flash over SWD if a probe is attached, else USB
   picocli flash --usb            force USB (picotool)
+  picocli flash --uf2 fw.uf2     flash a .uf2 over USB without building
+  picocli flash --uf2            search for a .uf2 and pick one
   picocli flash && picocli monitor --wait
   picocli doctor                 check the toolchain
 
@@ -725,6 +761,13 @@ run 'picocli <command> -h' for command options""",
         action="store_const",
         const="swd",
         help="flash over SWD with openocd and a Debug Probe",
+    )
+    g.add_argument(
+        "--uf2",
+        nargs="?",
+        const="",
+        metavar="PATH",
+        help="flash a .uf2 over USB without building; a folder or no PATH opens a search",
     )
     f.add_argument(
         "--ser", help="serial number of the board or probe, if several are attached"

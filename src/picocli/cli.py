@@ -570,6 +570,7 @@ break main
 continue
 """,
     ".clangd": "CompileFlags:\n  CompilationDatabase: build/pico2-debug\n",
+    ".ignore": "lib/\n",
     # Raspberry Pi Pico VS Code extension: builds into build/, tools come from ~/.pico-sdk
     ".vscode/extensions.json": '{ "recommendations": ["raspberry-pi.raspberry-pi-pico"] }\n',
     ".vscode/settings.json": """\
